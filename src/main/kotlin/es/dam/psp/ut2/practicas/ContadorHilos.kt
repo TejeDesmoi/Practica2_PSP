@@ -1,6 +1,7 @@
 package es.dam.psp.ut2.practicas
 
 import java.io.File
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.time.measureTime
@@ -24,7 +25,20 @@ data class Recuento(val fichero: String, val lineas: Long, val palabras: Long)
  * Varios hilos usarán el mismo mapa a la vez: usa una operación atómica de ConcurrentHashMap (merge).
  */
 fun contar(fichero: File, frecuencias: ConcurrentHashMap<String, Long>): Recuento {
-    TODO("Práctica 4.a")
+    var lineas = 0L
+    var palabras = 0L
+    fichero.bufferedReader().use { reader ->
+        reader.forEachLine { linea ->
+            lineas++
+            linea.trim().split(Regex("\\s+")).forEach { token ->
+                if (token.isNotEmpty()) {
+                    palabras++
+                    frecuencias.merge(token.lowercase(), 1L, Long::plus)
+                }
+            }
+        }
+    }
+    return Recuento(fichero.name, lineas, palabras)
 }
 
 /**
@@ -32,7 +46,13 @@ fun contar(fichero: File, frecuencias: ConcurrentHashMap<String, Long>): Recuent
  *  una Callable por fichero, invokeAll, recoger los Future y cerrar el pool (shutdown).
  */
 fun procesar(ficheros: List<File>, hilos: Int, frecuencias: ConcurrentHashMap<String, Long>): List<Recuento> {
-    TODO("Práctica 4.b")
+    val pool = Executors.newFixedThreadPool(hilos)
+    try {
+        val tareas = ficheros.map { fichero -> Callable { contar(fichero, frecuencias) } }
+        return pool.invokeAll(tareas).map { it.get() }
+    } finally {
+        pool.shutdown()
+    }
 }
 
 fun main() {
@@ -45,6 +65,10 @@ fun main() {
         val frecuencias = ConcurrentHashMap<String, Long>()
         lateinit var r: List<Recuento>           // se asigna dentro de measureTime
         val t = measureTime { r = procesar(ficheros, n, frecuencias) }
-        // TODO c: muestra, para cada n, el tiempo, el total de palabras y las 3 palabras más frecuentes.
+        val totalPalabras = r.sumOf { it.palabras }
+        val top3 = frecuencias.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Long>> { it.value }.thenBy { it.key })
+            .take(3)
+        println("hilos=$n  tiempo=$t  palabras=$totalPalabras  top3=" + top3.joinToString { "${it.key}=${it.value}" })
     }
 }
